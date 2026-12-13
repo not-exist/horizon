@@ -1,0 +1,22 @@
+name: Temporary entity render modifier checks
+
+on:
+  push:
+    branches: [arena/5188d0cb-horizon]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  format-and-lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust and system dependencies
+        run: tools/ci/install_rust.sh libasound2-dev libudev-dev
+      - name: Check formatting and lint
+        run: |
+          cargo +stable fmt --all -- --check
+          cargo +stable clippy --workspace --all-targets --locked -- -D warnings
