@@ -3,6 +3,7 @@ name: Temporary auto-format fix
 on:
   push:
     branches: [arena/5188d0cb-horizon]
+  workflow_dispatch:
 
 permissions:
   contents: write
