@@ -16,8 +16,11 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
           persist-credentials: true
-      - name: Install Rust formatter
-        run: rustup toolchain install stable --profile minimal --component rustfmt
+      - name: Install Rust and native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev pkg-config
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Format and commit changes if needed
         run: |
           cargo +stable fmt --all
@@ -30,3 +33,5 @@ jobs:
           else
             echo "No formatting changes needed."
           fi
+      - name: Run workspace Clippy
+        run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
