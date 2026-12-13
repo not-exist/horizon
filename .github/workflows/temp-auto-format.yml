@@ -1,0 +1,31 @@
+name: Temporary auto-format fix
+
+on:
+  push:
+    branches: [arena/5188d0cb-horizon]
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: true
+      - name: Install Rust formatter
+        run: rustup toolchain install stable --profile minimal --component rustfmt
+      - name: Format and commit changes if needed
+        run: |
+          cargo +stable fmt --all
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -u
+            git commit -m "style: apply rustfmt formatting"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "No formatting changes needed."
+          fi
