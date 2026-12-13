@@ -26,7 +26,7 @@ static TABLE: RwLock<Option<FxHashMap<String, Arc<[Modifier]>>>> = RwLock::new(N
 /// Collect the startup registrations once. Resource loads rebuild the resolved table without
 /// changing the registration set.
 pub(super) fn register(
-    modifiers: FxHashMap<String, Vec<Arc<dyn EntityRenderStateModifier>>>,
+    modifiers: FxHashMap<String, Vec<RegisteredModifier>>,
 ) -> bool {
     let installed = REGISTERED
         .set(
