@@ -1,0 +1,54 @@
+# Temporary verification workflow for horizon issue #19078: runs
+# `tools/pr_ready.py` on the temp verification branch so the self-check runs
+# in CI rather than on the author's machine. `--quick` never runs the vanilla
+# harnesses (a hosted runner has no vanilla data); the rest of the self-check
+# (rustfmt, clippy -D warnings, the touched crates' tests, the Python tests
+# and the public-tree check) still runs and the markdown block lands on the
+# run's summary.
+
+name: temporary pr_ready 19078
+
+on:
+  push:
+    branches: [temp/pr-ready-19078-natural-spawning]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HORIZON_TELEMETRY_URL: off
+
+jobs:
+  pr_ready:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out the temporary verification branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libasound2-dev libudev-dev
+      - name: Run pr_ready
+        id: pr_ready
+        run: |
+          set -o pipefail
+          python3 tools/pr_ready.py --base origin/main --quick --verbose 2>&1 | tee "$RUNNER_TEMP/pr-ready.log"
+      - name: Publish pr_ready output
+        if: always()
+        run: |
+          {
+            echo '## temporary `pr_ready` result'
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/pr-ready.log" 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
