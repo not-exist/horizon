@@ -1,6 +1,9 @@
 name: temporary pr_ready scoreboard cache
 
 on:
+  push:
+    branches:
+      - tmp/pr-ready-scoreboard-cache
   workflow_dispatch:
     inputs:
       feature_ref:
@@ -17,6 +20,10 @@ on:
 permissions:
   contents: read
 
+env:
+  feature_ref: ${{ inputs.feature_ref || 'worktree-optimize-scoreboard-cache' }}
+  base_ref: ${{ inputs.base_ref || 'main' }}
+
 jobs:
   pr-ready:
     runs-on: ubuntu-latest
@@ -25,12 +32,12 @@ jobs:
       - name: Checkout feature branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.feature_ref }}
+          ref: ${{ env.feature_ref }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Fetch base branch
-        run: git fetch origin "${{ inputs.base_ref }}"
+        run: git fetch origin "${{ env.base_ref }}"
 
       - name: Run pr_ready
-        run: python3 tools/pr_ready.py --base "origin/${{ inputs.base_ref }}"
+        run: python3 tools/pr_ready.py --base "origin/${{ env.base_ref }}"
