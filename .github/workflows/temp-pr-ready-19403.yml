@@ -31,7 +31,10 @@ jobs:
         run: tools/ci/install_rust.sh libasound2-dev libudev-dev
 
       - name: Run pr_ready
-        run: python3 tools/pr_ready.py --base origin/main --verbose | tee pr-ready-report.md
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 tools/pr_ready.py --base origin/main --verbose | tee pr-ready-report.md
 
       - name: Publish pr_ready report
         if: always()
