@@ -1,0 +1,43 @@
+name: temporary pr_ready scoreboard holder cache
+
+on:
+  push:
+    branches:
+      - tmp/pr-ready-scoreboard-holder-cache
+  workflow_dispatch:
+    inputs:
+      feature_ref:
+        description: Feature branch or commit to validate
+        required: true
+        type: string
+        default: worktree-optimize-scoreboard-holder-cache
+      base_ref:
+        description: Base ref for pr_ready
+        required: true
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  feature_ref: ${{ inputs.feature_ref || 'worktree-optimize-scoreboard-holder-cache' }}
+  base_ref: ${{ inputs.base_ref || 'main' }}
+
+jobs:
+  pr-ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.feature_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch base branch
+        run: git fetch origin "${{ env.base_ref }}"
+
+      - name: Run pr_ready
+        run: python3 tools/pr_ready.py --base "origin/${{ env.base_ref }}"
