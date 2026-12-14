@@ -1172,6 +1172,7 @@ fn live_audio() -> Audio {
         br#"{"ui.button.click":{"sounds":["gui/button"]}}"#,
         &|_, _| true,
     );
+    audio.insert_cached_sound("minecraft:gui/button", vec![0.1; 4800], 48_000, 1);
     audio.engine.loaded = true;
     audio.backend.live = true;
     audio
