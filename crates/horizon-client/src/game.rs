@@ -5460,13 +5460,7 @@ impl Game<'_> {
             let vehicle_hearts = if spectator {
                 0
             } else {
-                self.draw_mount_hud(
-                    batch,
-                    wi,
-                    hi,
-                    facts.vehicle_health_hearts,
-                    &status_layout,
-                )
+                self.draw_mount_hud(batch, wi, hi, facts.vehicle_health_hearts, &status_layout)
             };
             let (visual_ticks, visual_millis) = (self.visual_ticks(), self.visual_millis());
             let kind = (!self.creative && !spectator)
@@ -5512,15 +5506,14 @@ impl Game<'_> {
                         let mut blink = self.health_hud.heart_blink(inputs.tick);
                         self.native_heart_blink(&mut blink);
                         draws.clear();
-                        self.health_hud
-                            .layout_into_with_heart_blink_and_status(
-                                &inputs,
-                                wi,
-                                hi,
-                                blink,
-                                &status_layout,
-                                &mut draws,
-                            );
+                        self.health_hud.layout_into_with_heart_blink_and_status(
+                            &inputs,
+                            wi,
+                            hi,
+                            blink,
+                            &status_layout,
+                            &mut draws,
+                        );
                         draws.as_slice()
                     }
                 };
