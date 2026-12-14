@@ -1,0 +1,36 @@
+name: temporary pr_ready scoreboard cache
+
+on:
+  workflow_dispatch:
+    inputs:
+      feature_ref:
+        description: Feature branch or commit to validate
+        required: true
+        type: string
+        default: worktree-optimize-scoreboard-cache
+      base_ref:
+        description: Base ref for pr_ready
+        required: true
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  pr-ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.feature_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch base branch
+        run: git fetch origin "${{ inputs.base_ref }}"
+
+      - name: Run pr_ready
+        run: python3 tools/pr_ready.py --base "origin/${{ inputs.base_ref }}"
