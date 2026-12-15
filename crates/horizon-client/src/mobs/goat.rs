@@ -124,15 +124,15 @@ fn breeding(m: &mut Mob, w: &MobWorld) -> bool {
         return false;
     }
     let id = m.id;
-    let partners: Vec<u32> = w
-        .nearby(m.position, 8.0, move |s| {
-            s.id != id && s.species == super::Species::Goat && s.in_love && !s.baby && !s.panicking
-        })
-        .map(|s| s.id)
-        .collect();
-    partners
-        .into_iter()
-        .any(|partner| m.sees(w, Who::Mob(partner)))
+    w.nearest(m.position, 8.0, move |s| {
+        s.id != id
+            && s.species == super::Species::Goat
+            && s.in_love
+            && !s.baby
+            && !s.panicking
+            && m.sees(w, Who::Mob(s.id))
+    })
+    .is_some()
 }
 
 /// `Goat.handleEntityEvent`: 58 lowers the head, 59 raises it.
@@ -298,15 +298,15 @@ fn nearest_target(m: &mut Mob, w: &MobWorld) -> Option<Target> {
         best = Some((Target::Living(Who::Player), m.distance_sqr(p.position)));
     }
     let id = m.id;
-    let mobs: Vec<(u32, f64)> = w
-        .nearby(m.position, SENSE_RANGE, |s| {
-            s.id != id && s.species != super::Species::Goat && !s.playing_dead
-        })
-        .map(|s| (s.id, m.distance_sqr(s.position)))
-        .collect();
-    for (mob, d) in mobs {
-        if best.is_none_or(|b| d < b.1) && m.sees(w, Who::Mob(mob)) {
-            best = Some((Target::Living(Who::Mob(mob)), d));
+    if let Some(s) = w.nearest(m.position, SENSE_RANGE, |s| {
+        s.id != id
+            && s.species != super::Species::Goat
+            && !s.playing_dead
+            && m.sees(w, Who::Mob(s.id))
+    }) {
+        let d = m.distance_sqr(s.position);
+        if best.is_none_or(|b| d < b.1) {
+            best = Some((Target::Living(Who::Mob(s.id)), d));
         }
     }
     // `NEAREST_VISIBLE_LIVING_ENTITIES` holds the armor stands too.
