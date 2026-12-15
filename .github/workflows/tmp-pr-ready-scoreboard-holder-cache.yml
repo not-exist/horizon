@@ -39,5 +39,13 @@ jobs:
       - name: Fetch base branch
         run: git fetch origin "${{ env.base_ref }}"
 
+      - name: Install CI Rust toolchain and Linux dependencies
+        env:
+          HOSTED: true
+        run: tools/ci/install_rust.sh libasound2-dev libudev-dev
+
+      - name: Select CI Rust toolchain
+        run: rustup default stable
+
       - name: Run pr_ready
-        run: python3 tools/pr_ready.py --base "origin/${{ env.base_ref }}"
+        run: env GITHUB_REPOSITORY=horizon-rust/horizon python3 tools/pr_ready.py --base "origin/${{ env.base_ref }}"
