@@ -1,0 +1,108 @@
+name: temporary launcher startup pr_ready
+
+on:
+  push:
+    branches: [ci/tmp-launcher-startup-pr-ready]
+    paths: [.github/workflows/tmp-launcher-startup-pr-ready.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-launcher-startup-pr-ready-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-ready:
+    name: pr_ready (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
+      HORIZON_NO_AUDIO: '1'
+      HORIZON_TELEMETRY_URL: 'off'
+      RUST_BACKTRACE: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the exact feature commit without temporary CI files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ef91009a2c9d915638a33553fef348b7e3c42f53
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-11
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Install Linux launcher dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev libasound2-dev libudev-dev patchelf
+      - name: Isolate launcher data and record the revisions
+        run: |
+          scratch="$RUNNER_TEMP/launcher-startup-data"
+          mkdir -p "$scratch" "$RUNNER_TEMP/pr-ready-results"
+          {
+            echo "HORIZON_LAUNCHER_HOME=$scratch/launcher"
+            echo "HORIZON_HOME=$scratch/game"
+            echo "HORIZON_LAUNCHER_LOCATION_FILE=$scratch/location.json"
+            echo "XDG_DATA_HOME=$scratch/data"
+            echo "XDG_CONFIG_HOME=$scratch/config"
+            echo "HORIZON_LAUNCHER_TRASH=$scratch/trash"
+            echo "HORIZON_LAUNCHER_CLIPBOARD=$scratch/clipboard"
+            echo "HORIZON_LAUNCHER_DESKTOP=$scratch/desktop"
+          } >> "$GITHUB_ENV"
+          {
+            printf 'Feature commit: '
+            git rev-parse HEAD
+            printf 'Base commit: '
+            git rev-parse 4613547ee6085cf61a39d75947fa50ab83f7afb5
+            rustc --version
+            python3 --version
+          } | tee "$RUNNER_TEMP/pr-ready-results/revisions.txt"
+      - name: Run complete pr_ready
+        run: |
+          set +e
+          python3 tools/pr_ready.py --base 4613547ee6085cf61a39d75947fa50ab83f7afb5 --verbose > "$RUNNER_TEMP/pr-ready-results/report.md" 2> "$RUNNER_TEMP/pr-ready-results/log.txt"
+          status=$?
+          printf '%s\n' "$status" > "$RUNNER_TEMP/pr-ready-results/exit-code.txt"
+          exit "$status"
+      - name: Publish the report to the job summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP']) / 'pr-ready-results'
+          report = root / 'report.md'
+          text = report.read_text(encoding='utf-8', errors='replace') if report.exists() else 'pr_ready did not start; inspect the setup steps.'
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as output:
+              output.write(text)
+          print(text)
+          log = root / 'log.txt'
+          if log.exists():
+              print('\nLast 150 log lines:\n' + '\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-150:]))
+          PY
+      - name: Upload pr_ready report and complete log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launcher-startup-pr-ready-${{ matrix.os }}
+          path: ${{ runner.temp }}/pr-ready-results/
+          retention-days: 7
+          if-no-files-found: warn
