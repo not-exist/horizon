@@ -223,12 +223,12 @@ pub fn server_ai_step(m: &mut Mob, w: &MobWorld) {
     let unreachable: Vec<u32> = f.unreachable.iter().map(|u| u.0).collect();
     let eye = Vec3::new(m.position.x, m.eye_y(), m.position.z);
     let nearest = w
-        .nearby(m.position, DETECTION_DISTANCE, |s| {
+        .nearest(m.position, DETECTION_DISTANCE, |s| {
             can_eat(s.species, s.size)
                 && !unreachable.contains(&s.id)
+                && s.position.distance_squared(m.position) < DETECTION_DISTANCE * DETECTION_DISTANCE
                 && w.line_of_sight(eye, Vec3::new(s.position.x, s.eye_y, s.position.z))
         })
-        .find(|s| s.position.distance_squared(m.position) < DETECTION_DISTANCE * DETECTION_DISTANCE)
         .map(|s| s.id);
     m.extra.frog.nearest = nearest;
 }
