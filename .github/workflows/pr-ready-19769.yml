@@ -1,0 +1,51 @@
+name: temporary pr_ready # issue 19769
+
+on:
+  push:
+    branches: [ci/pr-ready-19769]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pr-ready:
+    name: pr_ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Rust and client dependencies
+        env:
+          HOSTED: true
+        run: tools/ci/install_rust.sh libasound2-dev libudev-dev mold
+
+      - name: Run pr_ready
+        id: pr-ready
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 tools/pr_ready.py --base origin/main --verbose 2>&1 | tee "$RUNNER_TEMP/pr-ready.txt"
+
+      - name: Publish pr_ready output
+        if: always()
+        run: |
+          {
+            echo '## pr_ready'
+            echo
+            cat "$RUNNER_TEMP/pr-ready.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload pr_ready output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-ready-19769-output
+          path: ${{ runner.temp }}/pr-ready.txt
+          if-no-files-found: error
+          retention-days: 3
