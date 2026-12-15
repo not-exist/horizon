@@ -1,6 +1,9 @@
 name: pr-ready-23624
 
 on:
+  push:
+    branches:
+      - ci/pr-ready-23624
   workflow_dispatch:
 
 permissions:
