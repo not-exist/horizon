@@ -1,0 +1,41 @@
+name: temporary pr_ready # 23829
+
+on:
+  push:
+    branches: [ci/pr-ready-23829]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-ready:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ci/pr-ready-23829
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install Rust toolchain and client native dependencies
+        run: tools/ci/install_rust.sh libasound2-dev libudev-dev
+      - name: Run pr_ready on the fix branch
+        env:
+          BASE: 895b6c605ad3cb4bdfc5759df3145a70cdad4465
+          CARGO_BUILD_JOBS: '8'
+        run: |
+          set -o pipefail
+          git fetch --no-tags https://github.com/horizon-rust/horizon.git "$BASE"
+          git branch -f pr-ready-base FETCH_HEAD
+          python3 tools/pr_ready.py --base pr-ready-base --quick --verbose 2>&1 | tee pr_ready.log
+      - name: Save pr_ready log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-ready-23829
+          path: pr_ready.log
+          if-no-files-found: ignore
+          retention-days: 7
