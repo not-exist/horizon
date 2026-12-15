@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Check out the full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -23,14 +23,24 @@ jobs:
       - name: Install Rust and client dependencies
         env:
           HOSTED: true
-        run: tools/ci/install_rust.sh libasound2-dev libudev-dev mold
+        run: |
+          tools/ci/install_rust.sh \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-xcb-dev \
+            libfontconfig-dev \
+            libvulkan-dev \
+            libasound2-dev \
+            libudev-dev \
+            mold
 
       - name: Run pr_ready
         id: pr-ready
         shell: bash
         run: |
           set -o pipefail
-          python3 tools/pr_ready.py --base origin/main --verbose 2>&1 | tee "$RUNNER_TEMP/pr-ready.txt"
+          env GITHUB_REPOSITORY=horizon-rust/horizon \
+            python3 tools/pr_ready.py --base origin/main --verbose 2>&1 | tee "$RUNNER_TEMP/pr-ready.txt"
 
       - name: Publish pr_ready output
         if: always()
@@ -43,7 +53,7 @@ jobs:
 
       - name: Upload pr_ready output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-ready-19769-output
           path: ${{ runner.temp }}/pr-ready.txt
