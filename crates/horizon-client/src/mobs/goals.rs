@@ -1802,30 +1802,35 @@ impl Goal for NearestTarget {
                             Prey::Player => false,
                         }
                 };
-                let mut nearest = None;
-                let mut check = |s: &Seen| -> bool {
-                    let (cid, cpos) = (s.id, s.position);
-                    if m.distance_sqr(cpos) > w.reach_sqr(cid, m, range) {
-                        return false;
-                    }
-                    if self.beyond_sqr.is_some_and(|d| m.distance_sqr(cpos) <= d) {
-                        return false;
-                    }
-                    if !m.sees(w, Who::Mob(cid)) {
-                        return false;
-                    }
-                    self.found = Some(Who::Mob(cid));
-                    nearest = Some(cpos.distance_squared(pos));
-                    true
+                let found = match prey {
+                    Prey::Species(list) | Prey::PlayerOrSpecies(list) => w.nearest_species(
+                        pos,
+                        range,
+                        list,
+                        |s| {
+                            let cpos = s.position;
+                            accepts(s)
+                                && m.distance_sqr(cpos) <= w.reach_sqr(s.id, m, range)
+                                && !self
+                                    .beyond_sqr
+                                    .is_some_and(|d| m.distance_sqr(cpos) <= d)
+                                && m.sees(w, Who::Mob(s.id))
+                        },
+                    ),
+                    _ => w.nearest(pos, range, |s| {
+                        let cpos = s.position;
+                        accepts(s)
+                            && m.distance_sqr(cpos) <= w.reach_sqr(s.id, m, range)
+                            && !self
+                                .beyond_sqr
+                                .is_some_and(|d| m.distance_sqr(cpos) <= d)
+                            && m.sees(w, Who::Mob(s.id))
+                    }),
                 };
-                match prey {
-                    Prey::Species(list) | Prey::PlayerOrSpecies(list) => {
-                        let _ = w.nearby_species(pos, range, list, accepts).any(&mut check);
-                    }
-                    _ => {
-                        let _ = w.nearby(pos, range, accepts).any(&mut check);
-                    }
-                }
+                let nearest = found.map(|s| {
+                    self.found = Some(Who::Mob(s.id));
+                    s.position.distance_squared(pos)
+                });
                 // `getNearestEntity` over one list of players and mobs: the
                 // player wins only when it is nearer to the eyes than the
                 // nearest mob that passed.
@@ -2113,20 +2118,15 @@ impl AvoidEntity {
         let id = m.id;
         let y = m.position.y;
         let seen_when = self.seen_when;
-        let mut hit = None;
-        for s in cx.w.nearby(m.position, max, move |s| {
+        let hit = cx.w.nearest_species(m.position, max, list, move |s| {
             s.id != id
                 && list.contains(&s.species)
                 && seen_when.is_none_or(|f| f(s))
                 && (s.position.y - y).abs() <= 3.0 + max
-        }) {
-            if m.sees(cx.w, Who::Mob(s.id)) {
-                hit = Some((s.id, s.position));
-                break;
-            }
-        }
-        self.found = hit.map(|h| h.0);
-        hit.map(|h| h.1)
+                && m.sees(cx.w, Who::Mob(s.id))
+        });
+        self.found = hit.map(|s| s.id);
+        hit.map(|s| s.position)
     }
 }
 impl Goal for AvoidEntity {
@@ -2366,8 +2366,9 @@ impl Goal for Breed {
         {
             return false;
         }
-        self.partner =
-            cx.w.nearby(m.position, 8.0, move |s| {
+        self.partner = cx
+            .w
+            .nearest(m.position, 8.0, move |s| {
                 let same = s.species == species
                     || llama && super::llama::is_llama(s.species)
                     || !llama && equine && matches!(s.species, Species::Horse | Species::Donkey);
@@ -2383,8 +2384,8 @@ impl Goal for Breed {
                     && (!sniffer || super::sniffer::can_mate_state(s.variant))
                     // BreedGoal.getFreePartner: `!potentialPartner.isPanicking()`.
                     && !s.panicking
+                    && m.distance_sqr(s.position) <= 64.0
             })
-            .find(|s| m.distance_sqr(s.position) <= 64.0)
             .map(|s| s.id);
         self.partner.is_some()
     }
