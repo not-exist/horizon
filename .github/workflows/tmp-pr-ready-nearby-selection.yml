@@ -10,7 +10,7 @@ on:
         description: Feature branch or commit to validate
         required: true
         type: string
-        default: perf/optimize-nearby-selection
+        default: perf/nearby-selection-pr
       base_ref:
         description: Base ref for pr_ready
         required: true
@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  feature_ref: ${{ inputs.feature_ref || 'perf/optimize-nearby-selection' }}
+  feature_ref: ${{ inputs.feature_ref || 'perf/nearby-selection-pr' }}
   base_ref: ${{ inputs.base_ref || 'main' }}
 
 jobs:
