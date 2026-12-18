@@ -113,6 +113,10 @@ pub struct Metadata {
     pub light_colors: Vec<horizon_shader_api::manifest::LightColor>,
     /// `[[entity_materials]]`, for `EntityInput.entity_material`.
     pub entity_materials: Vec<horizon_shader_api::manifest::EntityMaterial>,
+    /// `[[biomes]]`, for `frame.biome_key`.
+    biomes: Vec<horizon_shader_api::manifest::BiomeEntry>,
+    // A newly installed pack gets fresh metadata, even when reloading the same pack.
+    last_biome_key: Option<(String, u32)>,
 }
 
 impl Metadata {
@@ -122,7 +126,26 @@ impl Metadata {
             particle_lights: report.manifest.particle_lights.clone(),
             light_colors: report.manifest.lights.clone(),
             entity_materials: report.manifest.entity_materials.clone(),
+            biomes: report.manifest.biomes.clone(),
+            last_biome_key: None,
         }
+    }
+
+    pub(super) fn biome_key(&mut self, name: Option<&str>) -> u32 {
+        let Some(name) = name else {
+            return 0;
+        };
+        if self.biomes.is_empty() {
+            return 0;
+        }
+        if let Some((cached_name, key)) = &self.last_biome_key
+            && cached_name == name
+        {
+            return *key;
+        }
+        let key = horizon_shader_api::manifest::biome_key(&self.biomes, name);
+        self.last_biome_key = Some((name.to_owned(), key));
+        key
     }
 }
 
@@ -177,6 +200,24 @@ fn frame_inputs(report: &Report, constants: &[(String, f64)]) -> (bool, bool) {
         }
     }
     (opaque, entities)
+}
+
+/// Whether a shader entry point reads the block light colour grid, directly or through a helper.
+/// The material module includes the displacement entry point as well as the material entry points.
+fn reads_block_light(stages: &[CheckedStage]) -> bool {
+    stages.iter().any(|stage| {
+        stage
+            .module
+            .global_variables
+            .iter()
+            .any(|(global, variable)| {
+                matches!(
+                    variable.name.as_deref(),
+                    Some("block_light_colors" | "block_light_grid")
+                ) && (0..stage.module.entry_points.len())
+                    .any(|entry| !stage.info.get_entry_point(entry)[global].is_empty())
+            })
+    })
 }
 
 /// `[displacement]`'s cells: the value of its `cells_option`, if any.
