@@ -39,8 +39,14 @@ jobs:
           {
             echo '## temporary `pr_ready` result'
             echo
+            echo 'The complete log is attached as the `pr-ready-16091-output` artifact.'
+            echo
             echo '```text'
-            cat "$RUNNER_TEMP/pr-ready.log" 2>/dev/null || true
+            if [ -s "$RUNNER_TEMP/pr-ready.log" ]; then
+              tail -c 128000 "$RUNNER_TEMP/pr-ready.log"
+            else
+              echo 'pr_ready did not produce a log.'
+            fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload pr_ready output
