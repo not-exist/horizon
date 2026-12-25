@@ -68,11 +68,10 @@ impl Renderer {
                 if s.translucent > 0 {
                     let (page, start) = (s.translucent_at.0, s.translucent_base());
                     let (index_page, index_start) = match s.sorted_indices {
-                        Some((p, off)) => (p, off as u32),
-                        None if s.translucent <= self.index_quads => {
-                            (UNSORTED_TRANSLUCENT_INDEX, 0)
-                        }
-                        None => continue,
+                        Some((p, off)) if s.sort.is_sorted() => (p, off as u32),
+                        // Not sorted yet (or forgotten under OIT): mesh order.
+                        _ if s.translucent <= self.index_quads => (UNSORTED_TRANSLUCENT_INDEX, 0),
+                        _ => continue,
                     };
                     shadow_translucent.push((
                         distance,
