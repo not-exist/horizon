@@ -427,7 +427,7 @@ impl VanillaTerrain {
             }
         }
         let mut ring: [_; 9] = ring.try_into().unwrap_or_else(|_| unreachable!());
-        if alias.is_some() {
+        if alias.has_legacy_alias() {
             place_across_edges(&mut worker, &mut ring, &alias);
         }
         worker
@@ -1163,6 +1163,9 @@ fn proto_at(
     alias: &horizon_core::chunk_alias::LevelAlias,
     (x, z): (i32, i32),
 ) -> Result<ProtoChunk, horizon_world::worldgen::generator::GeneratorError> {
+    if alias.has_topology() {
+        return worker.generate_proto(ChunkPos::new(x, z));
+    }
     let (sx, sz) = alias.chunk(x, z);
     let mut chunk = worker.generate_proto(ChunkPos::new(sx, sz))?;
     if (sx, sz) != (x, z) {
@@ -1263,7 +1266,8 @@ impl ChunkGenerator for VanillaTerrain {
         }
     }
     fn proto(&self, worker: &mut GeneratorWorker, x: i32, z: i32) -> Proto {
-        worker.set_alias(self.alias());
+        let alias = self.alias();
+        worker.set_alias(alias.clone());
         self.last_proto.store(
             self.elapsed_ms().max(1),
             std::sync::atomic::Ordering::Relaxed,
@@ -1432,7 +1436,7 @@ impl ChunkGenerator for VanillaTerrain {
             }
             let alias = self.alias();
             worker.set_alias(alias.clone());
-            if alias.is_some() {
+            if alias.has_legacy_alias() {
                 place_across_edges(worker, &mut array, &alias);
             }
             if let Err(e) = worker.decorate(&mut array) {

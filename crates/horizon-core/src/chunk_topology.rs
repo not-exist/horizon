@@ -1,0 +1,273 @@
+//! Coordinate topology for finite or otherwise non-planar chunk layouts.
+//!
+//! [`ChunkAlias`](crate::chunk_alias::ChunkAlias) identifies several logical chunk
+//! positions with one stored chunk. A topology is different: it can translate a
+//! block across a seam, including a rotation of the X, Y and Z axes. The game
+//! keeps chunks in the coordinates returned by [`ChunkTopology::stored_chunk`]
+//! and applies [`ChunkTopology::stored_block`] to block and biome reads.
+
+use std::sync::Arc;
+
+use crate::position::{BlockPos, ChunkPos};
+
+fn map_entity(pos: [f64; 3], map: impl Fn(BlockPos) -> BlockPos) -> [f64; 3] {
+    let block = BlockPos::new(
+        pos[0].floor() as i32,
+        pos[1].floor() as i32,
+        pos[2].floor() as i32,
+    );
+    let mapped = map(block);
+    [
+        f64::from(mapped.x) + pos[0] - f64::from(block.x),
+        f64::from(mapped.y) + pos[1] - f64::from(block.y),
+        f64::from(mapped.z) + pos[2] - f64::from(block.z),
+    ]
+}
+
+/// A level's logical chunk topology.
+///
+/// The methods are pure because the same topology is called by the game thread,
+/// streaming workers and world generation workers at the same time. Implementors
+/// must be deterministic for the same coordinates and may not depend on mutable
+/// per-call state.
+///
+/// `stored_chunk` maps a logical chunk key to the chunk that owns its data.
+/// `stored_block` performs the corresponding block mapping and may rotate or
+/// reflect all three axes when a logical position crosses a seam. The default
+/// block mapping preserves the block's local X/Z offset in the stored chunk.
+///
+/// A topology does not change the chunk file format: the returned chunk key is
+/// still the key used by storage, saves, tickets and generation.
+pub trait ChunkTopology: std::fmt::Debug + Send + Sync + 'static {
+    /// The stored chunk that owns logical chunk `pos`.
+    fn stored_chunk(&self, pos: ChunkPos) -> ChunkPos;
+
+    /// The logical chunk represented by stored chunk `pos`.
+    ///
+    /// This is the inverse used by world generation. When several logical
+    /// images name one stored chunk, return the canonical image whose terrain
+    /// should be generated there.
+    fn logical_chunk(&self, pos: ChunkPos) -> ChunkPos {
+        pos
+    }
+
+    /// The stored chunk reached by moving a logical chunk step from `stored`.
+    ///
+    /// The default follows the inverse chunk mapping first, then maps the logical
+    /// neighbour back into storage. A topology with a seam rotation can override
+    /// this when the logical neighbourhood is not represented by this simple
+    /// inverse.
+    fn stored_neighbor(&self, stored: ChunkPos, dx: i32, dz: i32) -> ChunkPos {
+        let logical = self.logical_chunk(stored);
+        self.stored_chunk(ChunkPos::new(
+            logical.x.wrapping_add(dx),
+            logical.z.wrapping_add(dz),
+        ))
+    }
+
+    /// The logical chunk reached by moving a logical chunk step from `logical`.
+    fn logical_neighbor(&self, logical: ChunkPos, dx: i32, dz: i32) -> ChunkPos {
+        ChunkPos::new(logical.x.wrapping_add(dx), logical.z.wrapping_add(dz))
+    }
+
+    /// The stored block corresponding to logical block `pos`.
+    ///
+    /// Override this for a seam that rotates or reflects the local axes. The
+    /// default maps the logical chunk through [`Self::stored_chunk`] and keeps
+    /// the local block offset and Y coordinate.
+    fn stored_block(&self, pos: BlockPos) -> BlockPos {
+        let chunk = self.stored_chunk(pos.chunk());
+        BlockPos::new(
+            chunk.x.wrapping_shl(4) | (pos.x & 15),
+            pos.y,
+            chunk.z.wrapping_shl(4) | (pos.z & 15),
+        )
+    }
+
+    /// The logical block represented by stored block `pos`.
+    ///
+    /// A topology that rotates or reflects a seam must override both block
+    /// methods so world generation can put stored data back in logical space.
+    fn logical_block(&self, pos: BlockPos) -> BlockPos {
+        let chunk = self.logical_chunk(pos.chunk());
+        BlockPos::new(
+            chunk.x.wrapping_shl(4) | (pos.x & 15),
+            pos.y,
+            chunk.z.wrapping_shl(4) | (pos.z & 15),
+        )
+    }
+
+    /// Map an absolute entity coordinate across the seam.
+    ///
+    /// The default preserves the fractional offset from the containing block;
+    /// topologies that rotate or reflect axes should override this together with
+    /// the block mapping.
+    fn stored_entity(&self, pos: [f64; 3]) -> [f64; 3] {
+        map_entity(pos, |block| self.stored_block(block))
+    }
+
+    /// Map a stored absolute entity coordinate back to logical space.
+    fn logical_entity(&self, pos: [f64; 3]) -> [f64; 3] {
+        map_entity(pos, |block| self.logical_block(block))
+    }
+
+    /// Other logical chunk positions that name `stored` within `reach` chunks.
+    /// This is used to keep seam images near a player. Topologies without
+    /// duplicate images can leave the default empty.
+    fn aliases_near(
+        &self,
+        stored: ChunkPos,
+        reach: i32,
+        out: &mut dyn FnMut(ChunkPos),
+    ) {
+        let _ = (stored, reach, out);
+    }
+
+    /// The logical block position nearest `near` to a stored block. The default
+    /// keeps the stored position.
+    fn nearest_block(&self, stored: BlockPos, near: &[[f64; 2]]) -> BlockPos {
+        let _ = near;
+        stored
+    }
+}
+
+/// A level's installed topology, or none. Cheap to clone and safe to share with
+/// generation and streaming workers.
+#[derive(Clone, Debug, Default)]
+pub struct LevelTopology(Option<Arc<dyn ChunkTopology>>);
+
+impl LevelTopology {
+    /// No custom topology.
+    pub const NONE: Self = Self(None);
+
+    /// Install `topology` for a level.
+    pub fn new(topology: Option<Arc<dyn ChunkTopology>>) -> Self {
+        Self(topology)
+    }
+
+    /// Whether a custom topology is installed.
+    #[inline(always)]
+    pub fn is_some(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// Whether both values point to the same topology object.
+    pub fn same(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
+    /// The stored chunk for a logical chunk.
+    #[inline(always)]
+    pub fn chunk(&self, cx: i32, cz: i32) -> (i32, i32) {
+        match &self.0 {
+            Some(topology) => {
+                let pos = topology.stored_chunk(ChunkPos::new(cx, cz));
+                (pos.x, pos.z)
+            }
+            None => (cx, cz),
+        }
+    }
+
+    /// The canonical logical chunk represented by a stored chunk.
+    #[inline(always)]
+    pub fn logical_chunk(&self, cx: i32, cz: i32) -> (i32, i32) {
+        match &self.0 {
+            Some(topology) => {
+                let pos = topology.logical_chunk(ChunkPos::new(cx, cz));
+                (pos.x, pos.z)
+            }
+            None => (cx, cz),
+        }
+    }
+
+    /// The stored chunk reached by moving a logical chunk step from `stored`.
+    #[inline(always)]
+    pub fn stored_neighbor(&self, cx: i32, cz: i32, dx: i32, dz: i32) -> (i32, i32) {
+        match &self.0 {
+            Some(topology) => {
+                let pos = topology.stored_neighbor(ChunkPos::new(cx, cz), dx, dz);
+                (pos.x, pos.z)
+            }
+            None => (cx.wrapping_add(dx), cz.wrapping_add(dz)),
+        }
+    }
+
+    /// The logical chunk reached by moving a logical chunk step from `logical`.
+    #[inline(always)]
+    pub fn logical_neighbor(&self, cx: i32, cz: i32, dx: i32, dz: i32) -> (i32, i32) {
+        match &self.0 {
+            Some(topology) => {
+                let pos = topology.logical_neighbor(ChunkPos::new(cx, cz), dx, dz);
+                (pos.x, pos.z)
+            }
+            None => (cx.wrapping_add(dx), cz.wrapping_add(dz)),
+        }
+    }
+
+    /// The stored block for a logical block.
+    #[inline(always)]
+    pub fn block(&self, x: i32, y: i32, z: i32) -> (i32, i32, i32) {
+        match &self.0 {
+            Some(topology) => {
+                let pos = topology.stored_block(BlockPos::new(x, y, z));
+                (pos.x, pos.y, pos.z)
+            }
+            None => (x, y, z),
+        }
+    }
+
+    /// The logical block represented by a stored block.
+    #[inline(always)]
+    pub fn logical_block(&self, x: i32, y: i32, z: i32) -> (i32, i32, i32) {
+        match &self.0 {
+            Some(topology) => {
+                let pos = topology.logical_block(BlockPos::new(x, y, z));
+                (pos.x, pos.y, pos.z)
+            }
+            None => (x, y, z),
+        }
+    }
+
+    /// Map an absolute entity coordinate across the seam.
+    #[inline]
+    pub fn entity(&self, pos: [f64; 3]) -> [f64; 3] {
+        self.0
+            .as_ref()
+            .map_or(pos, |topology| topology.stored_entity(pos))
+    }
+
+    /// Map a stored absolute entity coordinate back to logical space.
+    #[inline]
+    pub fn logical_entity(&self, pos: [f64; 3]) -> [f64; 3] {
+        self.0
+            .as_ref()
+            .map_or(pos, |topology| topology.logical_entity(pos))
+    }
+
+    /// Other logical chunk positions naming a stored chunk near it.
+    #[inline]
+    pub fn aliases_near(&self, cx: i32, cz: i32, reach: i32, mut out: impl FnMut((i32, i32))) {
+        if let Some(topology) = &self.0 {
+            topology.aliases_near(
+                ChunkPos::new(cx, cz),
+                reach,
+                &mut |pos| out((pos.x, pos.z)),
+            );
+        }
+    }
+
+    /// The logical block position nearest `near` to a stored block.
+    pub fn nearest_block(&self, x: i32, y: i32, z: i32, near: &[[f64; 2]]) -> (i32, i32, i32) {
+        match &self.0 {
+            Some(topology) => {
+                let pos = topology.nearest_block(BlockPos::new(x, y, z), near);
+                (pos.x, pos.y, pos.z)
+            }
+            None => (x, y, z),
+        }
+    }
+}

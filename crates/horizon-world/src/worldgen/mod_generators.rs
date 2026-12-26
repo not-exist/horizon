@@ -21,6 +21,22 @@ pub trait ChunkAccess {
     fn registry(&self) -> &'static crate::registry::BlockRegistry;
     /// `ChunkAccess.getPos`.
     fn pos(&self) -> ChunkPos;
+    /// The logical chunk this generator is filling.
+    fn logical_pos(&self) -> ChunkPos {
+        self.pos()
+    }
+    /// The storage chunk that owns the logical chunk.
+    fn stored_pos(&self) -> ChunkPos {
+        self.pos()
+    }
+    /// Map a logical block coordinate to storage.
+    fn stored_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
+    /// Map a stored block coordinate to logical space.
+    fn logical_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
     /// The id of the level this chunk belongs to.
     fn level(&self) -> &str;
     /// The level's seed: the world's seed.
@@ -54,8 +70,24 @@ pub trait ChunkAccess {
 
 /// The chunk's biome cells at the biome step: vanilla's `ChunkAccess.fillBiomesFromNoise`.
 pub trait ChunkBiomes {
-    /// `ChunkAccess.getPos`.
+    /// `ChunkAccess.getPos` in the logical frame.
     fn pos(&self) -> ChunkPos;
+    /// The logical chunk this biome generator is filling.
+    fn logical_pos(&self) -> ChunkPos {
+        self.pos()
+    }
+    /// The storage chunk that owns the logical biome chunk.
+    fn stored_pos(&self) -> ChunkPos {
+        self.pos()
+    }
+    /// Map a logical block coordinate to storage.
+    fn stored_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
+    /// Map a stored block coordinate to logical space.
+    fn logical_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
     /// The id of the level this chunk belongs to.
     fn level(&self) -> &str;
     /// The level's seed: the world's seed.

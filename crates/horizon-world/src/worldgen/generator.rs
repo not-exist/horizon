@@ -316,6 +316,98 @@ impl ProtoChunk {
                 + self.entities.capacity() * std::mem::size_of::<horizon_core::nbt::Compound>(),
         ]
     }
+    /// Transform all generated data from the stored frame into a logical chunk
+    /// frame. The callback must be the inverse of the topology's stored block
+    /// map for the requested destination chunk.
+    pub fn remap(
+        &mut self,
+        position: ChunkPos,
+        map: &dyn Fn(BlockPos) -> BlockPos,
+        entity_map: &dyn Fn([f64; 3]) -> [f64; 3],
+    ) -> Result<(), GeneratorError> {
+        self.terrain = self
+            .terrain
+            .remap(position, map)
+            .map_err(stage("topology"))?;
+        self.biomes = Arc::new(
+            self.biomes
+                .remap(position, map)
+                .map_err(stage("topology"))?,
+        );
+        self.baked_biomes = Arc::new(
+            self.baked_biomes
+                .remap(position, map)
+                .map_err(stage("topology"))?,
+        );
+        for (pos, nbt) in &mut self.block_entities {
+            let mapped = map(BlockPos::new(pos[0], pos[1], pos[2]));
+            *pos = [mapped.x, mapped.y, mapped.z];
+            nbt.insert("x".into(), horizon_core::nbt::Tag::Int(mapped.x));
+            nbt.insert("y".into(), horizon_core::nbt::Tag::Int(mapped.y));
+            nbt.insert("z".into(), horizon_core::nbt::Tag::Int(mapped.z));
+        }
+        for entity in &mut self.entities {
+            let pos = entity.get(&"Pos".into()).and_then(|tag| match tag {
+                horizon_core::nbt::Tag::List(values) => Some([
+                    values.get(0).and_then(|tag| match tag {
+                        horizon_core::nbt::Tag::Double(bits) => Some(f64::from_bits(*bits)),
+                        _ => None,
+                    })?,
+                    values.get(1).and_then(|tag| match tag {
+                        horizon_core::nbt::Tag::Double(bits) => Some(f64::from_bits(*bits)),
+                        _ => None,
+                    })?,
+                    values.get(2).and_then(|tag| match tag {
+                        horizon_core::nbt::Tag::Double(bits) => Some(f64::from_bits(*bits)),
+                        _ => None,
+                    })?,
+                ]),
+                _ => None,
+            });
+            if let Some(pos) = pos {
+                let mapped = entity_map(pos);
+                if let Some(horizon_core::nbt::Tag::List(values)) = entity.get_mut(&"Pos".into()) {
+                    for (tag, value) in values.iter_mut().zip(mapped) {
+                        if let horizon_core::nbt::Tag::Double(bits) = tag {
+                            *bits = value.to_bits();
+                        }
+                    }
+                }
+            }
+            let block_pos = entity.get(&"block_pos".into()).and_then(|tag| match tag {
+                horizon_core::nbt::Tag::IntArray(values) if values.len() == 3 => {
+                    Some([values[0], values[1], values[2]])
+                }
+                _ => None,
+            });
+            if let Some([x, y, z]) = block_pos {
+                let mapped = map(BlockPos::new(x, y, z));
+                if let Some(horizon_core::nbt::Tag::IntArray(values)) =
+                    entity.get_mut(&"block_pos".into())
+                {
+                    values.copy_from_slice(&[mapped.x, mapped.y, mapped.z]);
+                }
+            }
+            let tile = ["TileX", "TileY", "TileZ"].map(|key| match entity.get(&key.into()) {
+                Some(horizon_core::nbt::Tag::Int(value)) => *value,
+                _ => 0,
+            });
+            if ["TileX", "TileY", "TileZ"]
+                .into_iter()
+                .any(|key| entity.contains_key(&key.into()))
+            {
+                let mapped = map(BlockPos::new(tile[0], tile[1], tile[2]));
+                for (key, value) in ["TileX", "TileY", "TileZ"]
+                    .into_iter()
+                    .zip([mapped.x, mapped.y, mapped.z])
+                {
+                    entity.insert(key.into(), horizon_core::nbt::Tag::Int(value));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn position(&self) -> ChunkPos {
         self.terrain.position()
     }
@@ -1425,12 +1517,14 @@ where
                 // Across an aliased edge, the starts reaching an alias of this chunk shape its
                 // terrain too, moved back by the alias's offset (they are placed there as well).
                 let mut across = Vec::new();
-                alias.aliases_near(pos.x, pos.z, 8, |(x, z)| {
-                    let starts = structures.references(&mut queries, ChunkPos::new(x, z));
-                    if !starts.is_empty() {
-                        across.push((starts, [(x - pos.x) * 16, (z - pos.z) * 16]));
-                    }
-                });
+                if alias.has_legacy_alias() {
+                    alias.aliases_near(pos.x, pos.z, 8, |(x, z)| {
+                        let starts = structures.references(&mut queries, ChunkPos::new(x, z));
+                        if !starts.is_empty() {
+                            across.push((starts, [(x - pos.x) * 16, (z - pos.z) * 16]));
+                        }
+                    });
+                }
                 (
                     structures.references(&mut queries, pos),
                     structures.starts_at(&mut queries, pos),
@@ -4143,7 +4237,26 @@ impl GeneratorWorker {
     /// Biomes, noise fill and aquifers, material surface and carvers: the
     /// vanilla statuses up to TERRAIN. Independent of neighbor chunks' state.
     pub fn generate_proto(&mut self, pos: ChunkPos) -> Result<ProtoChunk, GeneratorError> {
-        let result = self.pipeline.generate(&mut self.state, pos);
+        let alias = self.state.alias.clone();
+        let source = if alias.has_topology() {
+            let (x, z) = alias.logical_chunk(pos.x, pos.z);
+            ChunkPos::new(x, z)
+        } else {
+            pos
+        };
+        let result = self.pipeline.generate(&mut self.state, source);
+        let result = result.and_then(|mut chunk| {
+            if alias.has_topology() {
+                let topology = alias.topology().clone();
+                let map = |block: BlockPos| {
+                    let (x, y, z) = topology.block(block.x, block.y, block.z);
+                    BlockPos::new(x, y, z)
+                };
+                let entity_map = |entity| topology.entity(entity);
+                chunk.remap(pos, &map, &entity_map)?;
+            }
+            Ok(chunk)
+        });
         self.state.timings.chunks += 1;
         result
     }

@@ -705,12 +705,12 @@ impl Game<'_> {
         if !alias.is_some() {
             return self.sculk.index.within(at, radius);
         }
-        let (sx, sz) = alias.block(at[0], at[2]);
-        let mut images = vec![[sx, at[1], sz]];
+        let (sx, sy, sz) = alias.block3(at[0], at[1], at[2]);
+        let mut images = vec![[sx, sy, sz]];
         alias.aliases_near(sx >> 4, sz >> 4, 1, |(cx, cz)| {
             images.push([
                 sx + ((cx - (sx >> 4)) << 4),
-                at[1],
+                sy,
                 sz + ((cz - (sz >> 4)) << 4),
             ]);
         });
@@ -2570,8 +2570,8 @@ impl Game<'_> {
         let mut candidates: Vec<(f64, (i32, i32, i32), usize, (i32, i32, i32))> = Vec::new();
         for (order, key) in self.sculk.index.iter().copied().enumerate() {
             // The catalyst at its alias nearest the death: the index keeps stored positions.
-            let (nx, nz) = alias.nearest_block(key.0, key.2, &[[at[0], at[2]]]);
-            let near = (nx, key.1, nz);
+            let (nx, ny, nz) = alias.nearest_block3(key.0, key.1, key.2, &[[at[0], at[2]]]);
+            let near = (nx, ny, nz);
             if dist_sqr(source, near) > 64 {
                 continue;
             }

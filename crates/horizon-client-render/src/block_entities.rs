@@ -498,8 +498,8 @@ impl BlockEntities {
     /// The stored position a position names: itself, without an alias.
     #[inline(always)]
     pub fn stored(&self, pos: Pos) -> Pos {
-        let (x, z) = self.alias.block(pos.0, pos.2);
-        (x, pos.1, z)
+        let (x, y, z) = self.alias.block3(pos.0, pos.1, pos.2);
+        (x, y, z)
     }
     /// Whether a block entity is stored at `pos` (or at the position it aliases).
     pub fn contains_key(&self, pos: &Pos) -> bool {
@@ -1747,6 +1747,12 @@ impl BlockEntities {
     /// `old` to `new`: a ticker made, kept or dropped.
     pub fn state_changed(&mut self, pos: Pos, old: u32, new: u32) {
         let pos = self.stored(pos);
+        self.state_changed_stored(pos, old, new);
+    }
+
+    /// The stored-coordinate form of [`Self::state_changed`], for a world write
+    /// that already applied its level mapping.
+    pub(crate) fn state_changed_stored(&mut self, pos: Pos, old: u32, new: u32) {
         self.wake(&pos);
         self.wake_neighbours(&pos);
         if self.states.is_empty() || !self.map.contains_key(&pos) {

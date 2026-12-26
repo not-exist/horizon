@@ -537,3 +537,12 @@ pub fn dimension_declarations() -> Vec<(String, DimensionSettings)> {
         .map(|dimension| (dimension.id.to_string(), dimension.settings.clone()))
         .collect()
 }
+
+/// The topology bound to a registered dimension, if any.
+#[doc(hidden)]
+pub fn dimension_topology(id: &str) -> Option<String> {
+    crate::parts::installed_dimension_topology_list()
+        .iter()
+        .find(|(level, _)| **level == *id)
+        .map(|(_, topology)| topology.to_string())
+}

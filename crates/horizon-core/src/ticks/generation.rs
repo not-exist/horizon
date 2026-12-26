@@ -47,6 +47,22 @@ impl ProtoChunkTicks {
         }
         self.positions = self.ticks.iter().map(|t| (t.kind, t.pos)).collect();
     }
+    /// Transform saved tick positions and retain ticks that land in `chunk`.
+    ///
+    /// Generation containers are keyed by the chunk that owns the transformed
+    /// block. A seam transform can move a tick to a different chunk, so callers
+    /// must rebuild the receiving container for each destination chunk.
+    pub fn transform(
+        &self,
+        chunk: crate::position::ChunkPos,
+        map: &dyn Fn(BlockPos) -> BlockPos,
+    ) -> Self {
+        Self::from_saved(self.ticks.iter().filter_map(|tick| {
+            let pos = map(tick.pos);
+            (pos.chunk() == chunk).then_some(SavedTick { pos, ..*tick })
+        }))
+    }
+
     /// Borrow the current saved list. Game time does not affect proto delays.
     pub fn pack(&self, _game_time: i64) -> &[SavedTick] {
         &self.ticks

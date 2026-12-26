@@ -59,7 +59,7 @@ struct AliasSampler {
 impl AliasSampler {
     /// How far block column (`x`, `z`) is from its stored column, in blocks.
     fn offset(&self, x: i32, z: i32) -> (i32, i32) {
-        let (sx, sz) = self.alias.block(x, z);
+        let (sx, _, sz) = self.alias.block3(x, 0, z);
         (x - sx, z - sz)
     }
     /// The alias of stored chunk `key` nearest the last centre (`key` itself, if nearest).
@@ -111,7 +111,7 @@ impl LodSampler for AliasSampler {
             }
         }
         // Nearest first is judged among the stored chunks: the centre moves there too.
-        let (sx, sz) = self.alias.block(center[0], center[1]);
+        let (sx, _, sz) = self.alias.block3(center[0], 0, center[1]);
         self.inner.request_detail(&stored, [sx, sz]);
     }
     fn drain_details(&mut self) -> Vec<LodDetail> {

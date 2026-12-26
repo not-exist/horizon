@@ -422,9 +422,7 @@ impl WorldRequest {
             &level.enabled_features,
             &pack.additional_data,
         );
-        let alias = horizon_core::chunk_alias::LevelAlias::new(
-            super::chunk_alias::level_chunk_alias_for(dim.id(), level.seed),
-        );
+        let alias = super::chunk_alias::level_mapping_for(dim.id(), level.seed);
         let (mut streaming, save, locator, generator_type) = make_streaming(
             res,
             pack,

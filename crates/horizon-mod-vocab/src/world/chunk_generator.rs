@@ -20,6 +20,23 @@ pub trait ChunkAccess {
     fn metadata(&self) -> &dyn BlockMetadata;
     /// `ChunkAccess.getPos`.
     fn pos(&self) -> ChunkPos;
+    /// The logical chunk this generator is filling. This is the coordinate
+    /// frame used by `set_block` and biome callbacks.
+    fn logical_pos(&self) -> ChunkPos {
+        self.pos()
+    }
+    /// The storage chunk that owns the logical chunk being filled.
+    fn stored_pos(&self) -> ChunkPos {
+        self.pos()
+    }
+    /// Map a logical block coordinate to the storage frame.
+    fn stored_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
+    /// Map a stored block coordinate back to the logical frame.
+    fn logical_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
     /// The id of the level this chunk belongs to (`mymod:pocket`), so one stateless generator
     /// can tell the levels it serves apart.
     fn level(&self) -> &str;
@@ -63,8 +80,22 @@ pub trait ChunkAccess {
 /// The chunk's biome cells at the biome step (`ChunkGenerator.createBiomes` /
 /// `ChunkAccess.fillBiomesFromNoise`).
 pub trait ChunkBiomes {
-    /// `ChunkAccess.getPos`.
-    fn pos(&self) -> ChunkPos;
+    /// The logical chunk this biome generator is filling.
+    fn logical_pos(&self) -> ChunkPos {
+        self.pos()
+    }
+    /// The storage chunk that owns the logical biome chunk.
+    fn stored_pos(&self) -> ChunkPos {
+        self.pos()
+    }
+    /// Map a logical block coordinate to the storage frame.
+    fn stored_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
+    /// Map a stored block coordinate back to the logical frame.
+    fn logical_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
     /// The id of the level this chunk belongs to (`mymod:pocket`), so one stateless generator
     /// can tell the levels it serves apart.
     fn level(&self) -> &str;

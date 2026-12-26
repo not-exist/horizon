@@ -136,8 +136,8 @@ pub(super) fn reaching(
     // outpost piece in the same chunk): resolve that chunk once per call.
     let mut resolved: Option<((i32, i32), Vec<Arc<StructureStart>>)> = None;
     // `pos` as stored, and where its aliases meet the stored chunks (none without an alias).
-    let (x, z) = alias.block(pos[0], pos[2]);
-    let pos = [x, pos[1], z];
+    let (x, y, z) = alias.block3(pos[0], pos[1], pos[2]);
+    let pos = [x, y, z];
     let mut images = Vec::new();
     alias.aliases_near(x >> 4, z >> 4, 8, |(cx, cz)| {
         images.push([x + (cx - (x >> 4)) * 16, pos[1], z + (cz - (z >> 4)) * 16]);

@@ -175,6 +175,18 @@ impl ChunkAccess for Filling<'_, '_> {
     fn pos(&self) -> ChunkPos {
         self.chunk.position()
     }
+    fn logical_pos(&self) -> ChunkPos {
+        self.chunk.position()
+    }
+    fn stored_pos(&self) -> ChunkPos {
+        self.chunk.position()
+    }
+    fn stored_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
+    fn logical_block(&self, pos: [i32; 3]) -> [i32; 3] {
+        pos
+    }
     fn level(&self) -> &str {
         self.level
     }
