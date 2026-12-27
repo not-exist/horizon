@@ -697,7 +697,7 @@ def launch(args, distance, tag):
     log = log_path.open("w")
     proc = subprocess.Popen(command, cwd=game_dir, env=env, stdout=log, stderr=subprocess.STDOUT)
     control = pb.Control(sock)
-    pb.poll(control, lambda s: s.get("screen") == "title" and s.get("renderer"), 300)
+    pb.poll(control, lambda s: s.get("screen") == "title" and s.get("renderer"), args.startup_timeout)
     return proc, control, log_path, log, game_dir, sock, Path(env["HORIZON_HOME"])
 
 
@@ -831,6 +831,7 @@ def main():
     parser.add_argument("--perf", help="horizon-perf (default: beside the game, in --build)")
     parser.add_argument("--spike-ms", type=float, default=20.0, help="HORIZON_SPIKES: the slow ring's threshold (frame ms)")
     parser.add_argument("--offscreen", action="store_true")
+    parser.add_argument("--startup-timeout", type=float, default=300, help="seconds to wait for the renderer and control socket")
     parser.add_argument("--max-fps", type=int, help="frame cap (options.txt maxFps; default 260 = none): measures "
                         "the frame limiter's pacing, and at a player's 60 each frame takes in more streamed work")
     parser.add_argument("--vsync", action="store_true", help="VSync on (options.txt enableVsync), in a window: "
