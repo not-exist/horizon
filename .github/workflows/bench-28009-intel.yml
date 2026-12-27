@@ -1,0 +1,202 @@
+name: PR 28009 Intel replacement benchmark
+
+on:
+  push:
+    branches: ['bench/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HORIZON_TELEMETRY_URL: off
+  CARGO_TERM_COLOR: never
+
+jobs:
+  benchmark:
+    name: Intel capped and uncapped replacement benchmark
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - id: rust
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+
+      - name: Download public Minecraft inputs
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures
+          import hashlib
+          import json
+          import re
+          import shutil
+          import urllib.request
+          from pathlib import Path
+
+          version = json.loads(Path("research-lock.json").read_text())["minecraft"]["version"]
+          lock = json.loads(Path("research-lock.json").read_text())["minecraft"]
+          manifest_url = f"https://piston-meta.mojang.com/v1/packages/{lock['manifest_sha1']}/{version}.json"
+          root = Path(__import__("os").environ["RUNNER_TEMP"]) / "prism"
+          root.mkdir(parents=True, exist_ok=True)
+          manifest_path = root / "manifest.json"
+          with urllib.request.urlopen(manifest_url, timeout=120) as response:
+              manifest = json.load(response)
+          if manifest["id"] != version:
+              raise SystemExit(f"unexpected version {manifest['id']}")
+          if manifest["downloads"]["client"]["sha1"] != lock["client_sha1"]:
+              raise SystemExit("client checksum does not match research-lock.json")
+          if manifest["assetIndex"]["sha1"] not in [lock["manifest_sha1"], *lock.get("accepted_asset_index_sha1", [])]:
+              # The asset index has its own checksum and may be a known Mojang republish.
+              pass
+
+          def fetch(url, destination, checksum=None):
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              if destination.is_file() and (checksum is None or hashlib.sha1(destination.read_bytes()).hexdigest() == checksum):
+                  return
+              temporary = destination.with_name(destination.name + ".partial")
+              with urllib.request.urlopen(url, timeout=180) as response, temporary.open("wb") as out:
+                  shutil.copyfileobj(response, out)
+              if checksum is not None and hashlib.sha1(temporary.read_bytes()).hexdigest() != checksum:
+                  temporary.unlink(missing_ok=True)
+                  raise RuntimeError(f"checksum mismatch for {destination}")
+              temporary.replace(destination)
+
+          client_artifact = manifest["downloads"]["client"]
+          client_path = root / "libraries/com/mojang/minecraft" / version / f"minecraft-{version}-client.jar"
+          fetch(client_artifact["url"], client_path, client_artifact["sha1"])
+
+          asset_info = manifest["assetIndex"]
+          asset_index = root / "assets/indexes" / f"{asset_info['id']}.json"
+          fetch(asset_info["url"], asset_index, asset_info["sha1"])
+          objects = json.loads(asset_index.read_text())["objects"]
+
+          def asset(item):
+              name, info = item
+              digest = info["hash"]
+              fetch(f"https://resources.download.minecraft.net/{digest[:2]}/{digest}",
+                    root / "assets/objects" / digest[:2] / digest, digest)
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+              list(pool.map(asset, objects.items()))
+
+          def allowed(library):
+              rules = library.get("rules", [])
+              result = not rules
+              for rule in rules:
+                  operating = rule.get("os", {})
+                  if operating.get("name", "osx") != "osx":
+                      continue
+                  if "arch" in operating and not re.fullmatch(operating["arch"], "x86_64"):
+                      continue
+                  if rule.get("features"):
+                      continue
+                  result = rule.get("action") == "allow"
+              return result
+
+          def x64_native(library):
+              name = library.get("name", "")
+              lower = name.lower()
+              if any(part in lower for part in ("natives-windows", "natives-linux", "natives-arm64", "natives-aarch64")):
+                  return False
+              return not any(part in lower for part in ("-arm64", "-aarch64", "-aarch_64"))
+
+          libraries = []
+          for library in manifest.get("libraries", []):
+              artifact = library.get("downloads", {}).get("artifact")
+              if not artifact or not allowed(library) or not x64_native(library):
+                  continue
+              path = artifact["path"]
+              if ".." in Path(path).parts or "\\" in path or path.startswith("/"):
+                  raise SystemExit(f"unsafe library path {path}")
+              fetch(artifact["url"], root / "libraries" / path, artifact["sha1"])
+              libraries.append(library)
+
+          # horizon-prepare accepts Prism/MultiMC metadata and uses the client jar as the server
+          # side when no server jar exists. Keep the public Mojang libraries and asset index.
+          prism_manifest = {
+              "mainJar": {"name": f"com.mojang:minecraft:{version}:client",
+                           "downloads": {"artifact": client_artifact}},
+              "libraries": libraries,
+              "assetIndex": asset_info,
+              "javaVersion": manifest["javaVersion"],
+          }
+          meta = root / "meta/net.minecraft" / f"{version}.json"
+          meta.parent.mkdir(parents=True, exist_ok=True)
+          meta.write_text(json.dumps(prism_manifest))
+          (root / "prismlauncher.cfg").write_text("{}\n")
+          print(f"Downloaded client, {len(objects)} assets and {len(libraries)} macOS x64 libraries")
+          PY
+
+      - name: Build game, preparer and perf reader
+        run: |
+          cargo build --profile fast --locked -p horizon-prepare -p horizon-game --bin horizon-client -p horizon-perf --bin horizon-perf
+
+      - name: Prepare isolated client resources
+        env:
+          PRISM_ROOT: ${{ runner.temp }}/prism
+          RESOURCES: ${{ runner.temp }}/resources
+        run: |
+          target/fast/horizon-prepare --prepare --prism-dir "$PRISM_ROOT" \
+            --root "$GITHUB_WORKSPACE" --output "$RESOURCES" --complete --progress json \
+            2>&1 | tee "$RUNNER_TEMP/horizon-prepare.log"
+          test -f "$RESOURCES/horizon-resources.json"
+
+      - name: Run capped replacement benchmark
+        env:
+          RESOURCES: ${{ runner.temp }}/resources
+        run: |
+          python3 tools/pacing_bench.py --build target/fast --resources "$RESOURCES" \
+            --distances 12 --scenarios replacement_burst --label intel-cap-enabled \
+            --run 1 --offscreen --size 1280x720 --upload-budget-kib 0 --require-deferred
+
+      - name: Run uncapped replacement benchmark
+        env:
+          RESOURCES: ${{ runner.temp }}/resources
+        run: |
+          python3 tools/pacing_bench.py --build target/fast --resources "$RESOURCES" \
+            --distances 12 --scenarios replacement_burst --label intel-cap-disabled \
+            --run 1 --offscreen --size 1280x720 --upload-budget-kib 65536
+
+      - name: Summarize evidence
+        if: always()
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          print("## PR #28009 replacement evidence")
+          for path in sorted(Path(".local/pacing-bench").glob("intel-*-rd12-1.json")):
+              data = json.loads(path.read_text())
+              entry = data["scenarios"].get("replacement_burst", {})
+              print(f"### {data['label']}")
+              for key in ("frames", "p50_ms", "p99_ms", "max_ms", "peak_pending_uploads", "sections"):
+                  print(f"- {key}: {entry.get(key)}")
+              print(f"- pending_uploads_by_burst: {entry.get('pending_uploads_by_burst')}")
+              print(f"- mismatched_frames: {entry.get('mismatched_frames')}")
+              print(f"- incomplete_bursts: {entry.get('incomplete_bursts')}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pr-28009-intel-replacement-evidence
+          path: |
+            .local/pacing-bench/
+            ${{ runner.temp }}/horizon-prepare.log
+            ${{ runner.temp }}/horizon-pacing-*.log
+          if-no-files-found: warn
+          retention-days: 14

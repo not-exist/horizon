@@ -310,7 +310,7 @@ def prepare_flight(control, scenario):
         raise RuntimeError(f"{scenario}: could not enable creative flight")
 
 
-def scenario(name, control, distance):
+def scenario(name, control, distance, label, require_deferred):
     frames, cpu, proof = [], [], {}
 
     def add(result, step=None):
@@ -459,7 +459,8 @@ def scenario(name, control, distance):
             control("key f3 up")
         add(record(control, reload, 15), "F3+T")
     elif name in WORLD_CHANGES:
-        for step, result in world_change(name, control, distance, lambda action, seconds: record(control, action, seconds)):
+        for step, result in world_change(name, control, distance, lambda action, seconds: record(control, action, seconds),
+                                         label, require_deferred):
             add(result, step)
     elif name == "inventory":
         def spam():
@@ -477,7 +478,7 @@ def scenario(name, control, distance):
     return frames, cpu, proof
 
 
-def world_change(name, control, distance, record):
+def world_change(name, control, distance, record, label, require_deferred):
     """Builds `name`'s setup in the air (y 200, away from terrain) in front of the camera, then
     records it running: a list of (step, (frame times, cpu times))."""
     cx, y, cz = 9000 + 300 * WORLD_CHANGES.index(name), 200, 9000
@@ -553,7 +554,7 @@ def world_change(name, control, distance, record):
         pb.wait_loaded(control, lambda p: True, 60, pb.view_chunks(distance))
         if control("status").get("pending_uploads", 0):
             raise RuntimeError("replacement setup did not settle resident target sections")
-        shot_dir = WORK / f"{name}-shots"
+        shot_dir = WORK / f"{name}-shots-{label}"
         shot_dir.mkdir(parents=True, exist_ok=True)
         proof = {
             "peak_pending_uploads": 0,
@@ -609,7 +610,7 @@ def world_change(name, control, distance, record):
         steps.append(("red replacement timing", burst(red_source_y, "red-timing")))
         steps.append(("blue replacement proof", burst(blue_source_y, "blue", True, "blue")))
         steps.append(("red replacement proof", burst(red_source_y, "red", True, "red")))
-        if proof["peak_pending_uploads"] == 0:
+        if proof["peak_pending_uploads"] == 0 and require_deferred:
             raise RuntimeError("replacement burst did not leave a deferred upload pending")
         if proof["mismatched_frames"] or proof["incomplete_bursts"]:
             raise RuntimeError(
@@ -674,6 +675,10 @@ def launch(args, distance, tag):
         if "enableVsync:false\n" not in text:
             raise RuntimeError("perf_bench's options no longer set enableVsync:false")
         options.write_text(text.replace("enableVsync:false\n", "enableVsync:true\n"))
+    if args.upload_budget_kib is not None:
+        (game_dir / "horizon-graphics.txt").write_text(
+            f"chunkUpdates:0\nuploadBudgetKiB:{args.upload_budget_kib}\n"
+        )
     sock = Path("/tmp") / f"horizon-pacing-{os.getpid()}{tag}.sock"
     sock.unlink(missing_ok=True)
     client = lab.binary(Path(args.build).resolve(), "horizon-client")
@@ -735,7 +740,7 @@ def play(args, distance, names, result):
         for name in names:
             def run_scenario():
                 if name != "join":
-                    return scenario(name, control, distance)
+                    return scenario(name, control, distance, args.label, args.require_deferred)
                 control("stats reset")
                 control(f"connect 127.0.0.1:{port}")
                 pb.wait_loaded(control, lambda p: True, args.timeout, pb.view_chunks(distance))
@@ -834,6 +839,8 @@ def main():
                         "renderer (lavapipe) from hiding the CPU side")
     parser.add_argument("--env", action="append", default=[], help="KEY=VALUE for the game")
     parser.add_argument("--run", type=int, default=0, help="run number, kept in the file name")
+    parser.add_argument("--require-deferred", action="store_true", help="fail world-change proof unless pending uploads are observed")
+    parser.add_argument("--upload-budget-kib", type=int, help="Horizon uploadBudgetKiB override; zero keeps automatic pacing")
     parser.add_argument("--compare", nargs="+", metavar="LABEL")
     args = parser.parse_args()
     if args.compare:
