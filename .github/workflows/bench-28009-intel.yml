@@ -45,6 +45,8 @@ jobs:
           import json
           import re
           import shutil
+          import time
+          import urllib.error
           import urllib.request
           from pathlib import Path
 
@@ -68,13 +70,22 @@ jobs:
               destination.parent.mkdir(parents=True, exist_ok=True)
               if destination.is_file() and (checksum is None or hashlib.sha1(destination.read_bytes()).hexdigest() == checksum):
                   return
-              temporary = destination.with_name(destination.name + ".partial")
-              with urllib.request.urlopen(url, timeout=180) as response, temporary.open("wb") as out:
-                  shutil.copyfileobj(response, out)
-              if checksum is not None and hashlib.sha1(temporary.read_bytes()).hexdigest() != checksum:
-                  temporary.unlink(missing_ok=True)
-                  raise RuntimeError(f"checksum mismatch for {destination}")
-              temporary.replace(destination)
+              last = None
+              for attempt in range(5):
+                  temporary = destination.with_name(destination.name + ".partial")
+                  try:
+                      with urllib.request.urlopen(url, timeout=300) as response, temporary.open("wb") as out:
+                          shutil.copyfileobj(response, out)
+                      if checksum is not None and hashlib.sha1(temporary.read_bytes()).hexdigest() != checksum:
+                          raise RuntimeError(f"checksum mismatch for {destination}")
+                      temporary.replace(destination)
+                      return
+                  except (OSError, urllib.error.URLError, RuntimeError) as error:
+                      last = error
+                      temporary.unlink(missing_ok=True)
+                      if attempt < 4:
+                          time.sleep(2 ** attempt)
+              raise RuntimeError(f"download failed after retries: {url}: {last}")
 
           client_artifact = manifest["downloads"]["client"]
           client_path = root / "libraries/com/mojang/minecraft" / version / f"minecraft-{version}-client.jar"
@@ -91,7 +102,7 @@ jobs:
               fetch(f"https://resources.download.minecraft.net/{digest[:2]}/{digest}",
                     root / "assets/objects" / digest[:2] / digest, digest)
 
-          with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
               list(pool.map(asset, objects.items()))
 
           def allowed(library):
