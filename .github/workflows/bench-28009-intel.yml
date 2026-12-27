@@ -142,20 +142,27 @@ jobs:
           print(f"Downloaded client, {len(objects)} assets and {len(libraries)} macOS x64 libraries")
           PY
 
-      - name: Build game, preparer and perf reader for Intel
+      - name: Build game and benchmark tools for Intel
         run: |
           rustup target add x86_64-apple-darwin
           cargo build --profile fast --locked --target x86_64-apple-darwin \
-            -p horizon-prepare -p horizon-game --bin horizon-client -p horizon-perf --bin horizon-perf
+            -p horizon-game --bin horizon-client
+          cargo build --profile fast --locked \
+            -p horizon-prepare -p horizon-perf --bin horizon-perf
 
-      - name: Locate Intel build outputs
+      - name: Locate Intel game and host tools
         run: |
-          build_dir=$(find target -type f -name horizon-client -perm -111 -print -quit | xargs dirname)
-          test -n "$build_dir"
-          for binary in horizon-client horizon-prepare horizon-perf; do
-            test -x "$build_dir/$binary" || { echo "missing $build_dir/$binary"; exit 1; }
+          game_bin=$(find target/x86_64-apple-darwin -type f -name horizon-client -perm -111 -print -quit)
+          prepare_bin=$(find target -type f -name horizon-prepare -perm -111 -print -quit)
+          perf_bin=$(find target -type f -name horizon-perf -perm -111 -print -quit)
+          for binary in game_bin prepare_bin perf_bin; do
+            test -n "${!binary}" || { echo "missing $binary"; exit 1; }
           done
-          echo "BUILD_DIR=$build_dir" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/intel-bins"
+          ln -sf "$game_bin" "$RUNNER_TEMP/intel-bins/horizon-client"
+          ln -sf "$prepare_bin" "$RUNNER_TEMP/intel-bins/horizon-prepare"
+          ln -sf "$perf_bin" "$RUNNER_TEMP/intel-bins/horizon-perf"
+          echo "BUILD_DIR=$RUNNER_TEMP/intel-bins" >> "$GITHUB_ENV"
 
       - name: Prepare isolated client resources
         env:
