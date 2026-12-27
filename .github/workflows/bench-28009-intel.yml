@@ -148,7 +148,7 @@ jobs:
           cargo build --profile fast --locked --target x86_64-apple-darwin \
             -p horizon-game --bin horizon-client
           cargo build --profile fast --locked \
-            -p horizon-prepare -p horizon-perf --bin horizon-perf
+            -p horizon-prepare --bin horizon-prepare -p horizon-perf --bin horizon-perf
 
       - name: Locate Intel game and host tools
         run: |
