@@ -148,13 +148,21 @@ jobs:
           cargo build --profile fast --locked --target x86_64-apple-darwin \
             -p horizon-prepare -p horizon-game --bin horizon-client -p horizon-perf --bin horizon-perf
 
+      - name: Locate Intel build outputs
+        run: |
+          build_dir=$(find target -type f -name horizon-client -perm -111 -print -quit | xargs dirname)
+          test -n "$build_dir"
+          for binary in horizon-client horizon-prepare horizon-perf; do
+            test -x "$build_dir/$binary" || { echo "missing $build_dir/$binary"; exit 1; }
+          done
+          echo "BUILD_DIR=$build_dir" >> "$GITHUB_ENV"
+
       - name: Prepare isolated client resources
         env:
           PRISM_ROOT: ${{ runner.temp }}/prism
           RESOURCES: ${{ runner.temp }}/resources
         run: |
-          x86_target=target/x86_64-apple-darwin/fast
-          "$x86_target/horizon-prepare" --prepare --prism-dir "$PRISM_ROOT" \
+          "$BUILD_DIR/horizon-prepare" --prepare --prism-dir "$PRISM_ROOT" \
             --root "$GITHUB_WORKSPACE" --output "$RESOURCES" --complete --progress json \
             2>&1 | tee "$RUNNER_TEMP/horizon-prepare.log"
           test -f "$RESOURCES/horizon-resources.json"
@@ -163,7 +171,7 @@ jobs:
         env:
           RESOURCES: ${{ runner.temp }}/resources
         run: |
-          python3 tools/pacing_bench.py --build target/x86_64-apple-darwin/fast --resources "$RESOURCES" \
+          python3 tools/pacing_bench.py --build "$BUILD_DIR" --resources "$RESOURCES" \
             --distances 12 --scenarios replacement_burst --label intel-cap-enabled \
             --run 1 --offscreen --size 1280x720 --upload-budget-kib 0 --require-deferred
 
@@ -171,7 +179,7 @@ jobs:
         env:
           RESOURCES: ${{ runner.temp }}/resources
         run: |
-          python3 tools/pacing_bench.py --build target/x86_64-apple-darwin/fast --resources "$RESOURCES" \
+          python3 tools/pacing_bench.py --build "$BUILD_DIR" --resources "$RESOURCES" \
             --distances 12 --scenarios replacement_burst --label intel-cap-disabled \
             --run 1 --offscreen --size 1280x720 --upload-budget-kib 65536
 
