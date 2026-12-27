@@ -15,7 +15,7 @@ env:
 jobs:
   benchmark:
     name: Intel capped and uncapped replacement benchmark
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,16 +142,19 @@ jobs:
           print(f"Downloaded client, {len(objects)} assets and {len(libraries)} macOS x64 libraries")
           PY
 
-      - name: Build game, preparer and perf reader
+      - name: Build game, preparer and perf reader for Intel
         run: |
-          cargo build --profile fast --locked -p horizon-prepare -p horizon-game --bin horizon-client -p horizon-perf --bin horizon-perf
+          rustup target add x86_64-apple-darwin
+          cargo build --profile fast --locked --target x86_64-apple-darwin \
+            -p horizon-prepare -p horizon-game --bin horizon-client -p horizon-perf --bin horizon-perf
 
       - name: Prepare isolated client resources
         env:
           PRISM_ROOT: ${{ runner.temp }}/prism
           RESOURCES: ${{ runner.temp }}/resources
         run: |
-          target/fast/horizon-prepare --prepare --prism-dir "$PRISM_ROOT" \
+          x86_target=target/x86_64-apple-darwin/fast
+          "$x86_target/horizon-prepare" --prepare --prism-dir "$PRISM_ROOT" \
             --root "$GITHUB_WORKSPACE" --output "$RESOURCES" --complete --progress json \
             2>&1 | tee "$RUNNER_TEMP/horizon-prepare.log"
           test -f "$RESOURCES/horizon-resources.json"
@@ -160,7 +163,7 @@ jobs:
         env:
           RESOURCES: ${{ runner.temp }}/resources
         run: |
-          python3 tools/pacing_bench.py --build target/fast --resources "$RESOURCES" \
+          python3 tools/pacing_bench.py --build target/x86_64-apple-darwin/fast --resources "$RESOURCES" \
             --distances 12 --scenarios replacement_burst --label intel-cap-enabled \
             --run 1 --offscreen --size 1280x720 --upload-budget-kib 0 --require-deferred
 
@@ -168,7 +171,7 @@ jobs:
         env:
           RESOURCES: ${{ runner.temp }}/resources
         run: |
-          python3 tools/pacing_bench.py --build target/fast --resources "$RESOURCES" \
+          python3 tools/pacing_bench.py --build target/x86_64-apple-darwin/fast --resources "$RESOURCES" \
             --distances 12 --scenarios replacement_burst --label intel-cap-disabled \
             --run 1 --offscreen --size 1280x720 --upload-budget-kib 65536
 
