@@ -152,9 +152,9 @@ jobs:
 
       - name: Locate Intel game and host tools
         run: |
-          game_bin=$(find target/x86_64-apple-darwin -type f -name horizon-client -perm -111 -print -quit)
-          prepare_bin=$(find target -type f -name horizon-prepare -perm -111 -print -quit)
-          perf_bin=$(find target -type f -name horizon-perf -perm -111 -print -quit)
+          game_bin=$(find "$GITHUB_WORKSPACE/target/x86_64-apple-darwin" -type f -name horizon-client -perm -111 -print -quit)
+          prepare_bin=$(find "$GITHUB_WORKSPACE/target" -type f -name horizon-prepare -perm -111 -print -quit)
+          perf_bin=$(find "$GITHUB_WORKSPACE/target" -type f -name horizon-perf -perm -111 -print -quit)
           for binary in game_bin prepare_bin perf_bin; do
             test -n "${!binary}" || { echo "missing $binary"; exit 1; }
           done
