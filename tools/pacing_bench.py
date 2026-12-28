@@ -222,29 +222,30 @@ def read_png(path):
 
 
 def glass_colour_counts(path):
-    """Count saturated red and blue pixels in eight vertical section bands."""
+    """Count saturated red and blue pixels in eight horizontal section bands."""
     width, height, channels, rows = read_png(path)
-    rows_colour = [[0, 0] for _ in range(height)]
-    x0, x1 = width // 3, width * 2 // 3
+    columns = [[0, 0] for _ in range(width)]
     for y, row in enumerate(rows):
-        for x in range(x0, x1):
+        if not height // 8 <= y <= height * 7 // 8:
+            continue
+        for x in range(width):
             i = x * channels
             r, g, b = row[i:i + 3]
             if r > b + 35 and r > g + 20:
-                rows_colour[y][0] += 1
+                columns[x][0] += 1
             elif b > r + 35 and b > g + 10:
-                rows_colour[y][1] += 1
-    candidates = [y for y, (red, blue) in enumerate(rows_colour)
-                  if red + blue > 10 and height // 10 <= y < height * 9 // 10]
+                columns[x][1] += 1
+    candidates = [x for x, (red, blue) in enumerate(columns)
+                  if red + blue > 10 and width // 10 <= x < width * 9 // 10]
     if not candidates:
         return [{"red": 0, "blue": 0} for _ in range(REPLACEMENT_SECTIONS)]
-    y0, y1 = min(candidates), max(candidates) + 1
+    x0, x1 = min(candidates), max(candidates) + 1
     regions = [{"red": 0, "blue": 0} for _ in range(REPLACEMENT_SECTIONS)]
-    for y in range(y0, y1):
+    for x in range(x0, x1):
         region = min(REPLACEMENT_SECTIONS - 1,
-                     (y - y0) * REPLACEMENT_SECTIONS // (y1 - y0))
-        regions[region]["red"] += rows_colour[y][0]
-        regions[region]["blue"] += rows_colour[y][1]
+                     (x - x0) * REPLACEMENT_SECTIONS // (x1 - x0))
+        regions[region]["red"] += columns[x][0]
+        regions[region]["blue"] += columns[x][1]
     return regions
 
 
@@ -509,41 +510,48 @@ def world_change(name, control, distance, record, label, require_deferred):
         steps.append(("clear it", record(lambda: [chat(
             f"fill {cx - 32} {lo} {cz - 32} {cx + 31} {hi} {cz + 31} minecraft:air") for lo, hi in fills], 5)))
     elif name == "replacement_burst":
-        # Eight vertical section-aligned target sections are resident before each edit. The source is a
-        # 16x128x16 checkerboard: 2,048 isolated glass blocks, or about 1.1 MiB of translucent
-        # vertices per replacement section after face culling. One clone writes all eight targets,
-        # so the batch is over the 4 MiB automatic replacement byte cap.
+        # Eight horizontal section-aligned target sections are resident before each edit. Each
+        # source is a 128x16x16 checkerboard of 16,384 isolated glass blocks, or about 9 MiB of
+        # translucent vertices after face culling. One clone writes all eight targets, so the batch
+        # is over the 4 MiB automatic replacement byte cap.
         sections = REPLACEMENT_SECTIONS
         left = target_left
-        right = target_left + 15
+        right = target_left + sections * 16 - 1
         bottom = target_bottom
-        top = target_bottom + sections * 16 - 1
+        top = target_bottom + 15
         wall_z = target_z
         source_left, source_right = left, right
-        red_source_y, blue_source_y = -64, 64
+        red_source_y, blue_source_y = -64, -48
         chat(f"fill {left} {bottom} {wall_z} {right} {top} {wall_z} minecraft:stone")
         chat(f"fill {left} {bottom} {wall_z + 1} {right} {top} {wall_z + 15} minecraft:air")
 
         def build_checker(source_y, block):
             chat(f"fill {source_left} {source_y} {target_z} {source_right} "
-                 f"{source_y + 127} {target_z + 15} minecraft:air")
+                 f"{source_y + 15} {target_z + 15} minecraft:air")
             for ox, oy, oz in ((0, 0, 0), (1, 1, 0), (1, 0, 1), (0, 1, 1)):
                 chat(f"setblock {source_left + ox} {source_y + oy} {target_z + oz} minecraft:{block}")
-            for size in (2, 4, 8, 16, 32, 64):
+            for size in (4, 8, 16, 32, 64, 128):
+                half = size // 2
                 chat(f"clone {source_left} {source_y} {target_z} "
-                     f"{source_left + 1} {source_y + size - 1} {target_z + 1} "
-                     f"{source_left} {source_y + size} {target_z} replace force")
-            for size in (2, 4, 8):
+                     f"{source_left + half - 1} {source_y + 1} {target_z + 1} "
+                     f"{source_left + half} {source_y} {target_z} replace force")
+            for size in (4, 8, 16):
+                half = size // 2
                 chat(f"clone {source_left} {source_y} {target_z} "
-                     f"{source_right} {source_y + 127} {target_z + size - 1} "
-                     f"{source_left} {source_y} {target_z + size} replace force")
+                     f"{source_right} {source_y + half - 1} {target_z + 1} "
+                     f"{source_left} {source_y + half} {target_z} replace force")
+            for size in (4, 8, 16):
+                half = size // 2
+                chat(f"clone {source_left} {source_y} {target_z} "
+                     f"{source_right} {source_y + 15} {target_z + half - 1} "
+                     f"{source_left} {source_y} {target_z + half} replace force")
 
         build_checker(red_source_y, "red_stained_glass")
         build_checker(blue_source_y, "blue_stained_glass")
 
         def clone_source(source_y):
             chat(f"clone {source_left} {source_y} {target_z} {source_right} "
-                 f"{source_y + 127} {target_z + 15} {left} {bottom} {wall_z} replace force")
+                 f"{source_y + 15} {target_z + 15} {left} {bottom} {wall_z} replace force")
 
         clone_source(red_source_y)
         pb.wait_loaded(control, lambda p: True, 60, pb.view_chunks(distance))
