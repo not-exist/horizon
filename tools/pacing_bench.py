@@ -222,24 +222,36 @@ def read_png(path):
 
 
 def glass_colour_counts(path):
-    """Count saturated red and blue pixels in eight horizontal section bands."""
+    """Count red and blue glass in the longest dark, continuous wall span."""
     width, height, channels, rows = read_png(path)
     columns = [[0, 0] for _ in range(width)]
     for y, row in enumerate(rows):
-        if not height // 8 <= y <= height * 7 // 8:
+        if not height // 3 <= y <= height * 2 // 3:
             continue
         for x in range(width):
             i = x * channels
             r, g, b = row[i:i + 3]
+            # The blue sky also satisfies b > r. Glass is the darker saturated span.
+            if max(r, g, b) >= 190:
+                continue
             if r > b + 35 and r > g + 20:
                 columns[x][0] += 1
             elif b > r + 35 and b > g + 10:
                 columns[x][1] += 1
     candidates = [x for x, (red, blue) in enumerate(columns)
-                  if red + blue > 10 and width // 10 <= x < width * 9 // 10]
-    if not candidates:
+                  if red + blue > 3 and width // 10 <= x < width * 9 // 10]
+    runs = []
+    if candidates:
+        start = previous = candidates[0]
+        for x in candidates[1:]:
+            if x != previous + 1:
+                runs.append((start, previous + 1))
+                start = x
+            previous = x
+        runs.append((start, previous + 1))
+    if not runs:
         return [{"red": 0, "blue": 0} for _ in range(REPLACEMENT_SECTIONS)]
-    x0, x1 = min(candidates), max(candidates) + 1
+    x0, x1 = max(runs, key=lambda run: run[1] - run[0])
     regions = [{"red": 0, "blue": 0} for _ in range(REPLACEMENT_SECTIONS)]
     for x in range(x0, x1):
         region = min(REPLACEMENT_SECTIONS - 1,
