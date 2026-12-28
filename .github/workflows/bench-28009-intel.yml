@@ -226,8 +226,9 @@ jobs:
         with:
           name: pr-28009-intel-replacement-evidence
           path: |
-            .local/pacing-bench/
+            .local/pacing-bench/**
             ${{ runner.temp }}/horizon-prepare.log
             ${{ runner.temp }}/horizon-pacing-*.log
           if-no-files-found: warn
+          include-hidden-files: true
           retention-days: 14

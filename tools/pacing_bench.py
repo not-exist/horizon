@@ -488,7 +488,10 @@ def world_change(name, control, distance, record, label, require_deferred):
         target_bottom = (y // 16) * 16
         target_z = (cz // 16) * 16
         camera_x, camera_y, camera_z, camera_pitch = (
-            target_left + 8, target_bottom + REPLACEMENT_SECTIONS * 16 // 2, target_z - 128, 0
+            target_left + REPLACEMENT_SECTIONS * 16 // 2,
+            target_bottom + 8,
+            target_z - 128,
+            0,
         )
     control(f"command execute in minecraft:overworld run tp @s {camera_x} {camera_y} {camera_z} 0 {camera_pitch}")
     control(f"fly {camera_x} {camera_y} {camera_z} {camera_x} {camera_y} {camera_z} 0.1 {camera_pitch}")
