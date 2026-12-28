@@ -191,7 +191,7 @@ jobs:
         run: |
           python3 tools/pacing_bench.py --build "$BUILD_DIR" --resources "$RESOURCES" \
             --distances 12 --scenarios replacement_burst --label intel-cap-enabled \
-            --run 1 --offscreen --size 640x360 --startup-timeout 900 \
+            --run 1 --max-fps 60 --offscreen --size 640x360 --startup-timeout 900 \
             --upload-budget-kib 0 --require-deferred
 
       - name: Run uncapped replacement benchmark
@@ -200,7 +200,7 @@ jobs:
         run: |
           python3 tools/pacing_bench.py --build "$BUILD_DIR" --resources "$RESOURCES" \
             --distances 12 --scenarios replacement_burst --label intel-cap-disabled \
-            --run 1 --offscreen --size 640x360 --startup-timeout 900 \
+            --run 1 --max-fps 60 --offscreen --size 640x360 --startup-timeout 900 \
             --upload-budget-kib 65536
 
       - name: Summarize evidence
