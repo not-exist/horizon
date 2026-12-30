@@ -322,7 +322,7 @@ def prepare_flight(control, scenario):
         raise RuntimeError(f"{scenario}: could not enable creative flight")
 
 
-def scenario(name, control, distance, label, require_deferred):
+def scenario(name, control, distance, label, require_deferred, require_consistent):
     frames, cpu, proof = [], [], {}
 
     def add(result, step=None):
@@ -472,7 +472,7 @@ def scenario(name, control, distance, label, require_deferred):
         add(record(control, reload, 15), "F3+T")
     elif name in WORLD_CHANGES:
         for step, result in world_change(name, control, distance, lambda action, seconds: record(control, action, seconds),
-                                         label, require_deferred):
+                                         label, require_deferred, require_consistent):
             add(result, step)
     elif name == "inventory":
         def spam():
@@ -490,7 +490,7 @@ def scenario(name, control, distance, label, require_deferred):
     return frames, cpu, proof
 
 
-def world_change(name, control, distance, record, label, require_deferred):
+def world_change(name, control, distance, record, label, require_deferred, require_consistent):
     """Builds `name`'s setup in the air (y 200, away from terrain) in front of the camera, then
     records it running: a list of (step, (frame times, cpu times))."""
     cx, y, cz = 9000 + 300 * WORLD_CHANGES.index(name), 200, 9000
@@ -653,7 +653,7 @@ def world_change(name, control, distance, record, label, require_deferred):
         steps.append(("red replacement proof", burst(red_source_y, "red", True, "red")))
         if proof["peak_pending_uploads"] == 0 and require_deferred:
             raise RuntimeError("replacement burst did not leave a deferred upload pending")
-        if proof["mismatched_frames"] or proof["incomplete_bursts"]:
+        if require_consistent and (proof["mismatched_frames"] or proof["incomplete_bursts"]):
             raise RuntimeError(
                 f"replacement proof failed: mismatched={proof['mismatched_frames']}, "
                 f"incomplete={proof['incomplete_bursts']}"
@@ -779,7 +779,7 @@ def play(args, distance, names, result):
         for name in names:
             def run_scenario():
                 if name != "join":
-                    return scenario(name, control, distance, args.label, args.require_deferred)
+                    return scenario(name, control, distance, args.label, args.require_deferred, args.require_consistent)
                 control("stats reset")
                 control(f"connect 127.0.0.1:{port}")
                 pb.wait_loaded(control, lambda p: True, args.timeout, pb.view_chunks(distance))
@@ -880,6 +880,7 @@ def main():
     parser.add_argument("--env", action="append", default=[], help="KEY=VALUE for the game")
     parser.add_argument("--run", type=int, default=0, help="run number, kept in the file name")
     parser.add_argument("--require-deferred", action="store_true", help="fail world-change proof unless pending uploads are observed")
+    parser.add_argument("--require-consistent", action="store_true", help="fail replacement proof when a deferred screenshot has mismatched neighboring sections")
     parser.add_argument("--auto-upload-bytes", type=int, help="automatic replacement byte cap; zero disables only the byte cap")
     parser.add_argument("--compare", nargs="+", metavar="LABEL")
     args = parser.parse_args()

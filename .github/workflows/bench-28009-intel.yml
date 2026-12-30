@@ -202,7 +202,7 @@ jobs:
           python3 tools/pacing_bench.py --build "$BUILD_DIR" --resources "$RESOURCES" \
             --distances 12 --scenarios replacement_burst --label intel-cap-enabled \
             --run 1 --max-fps 10 --offscreen --size 640x360 --startup-timeout 900 \
-            --require-deferred
+            --require-deferred --require-consistent
 
       - name: Summarize evidence
         if: always()
