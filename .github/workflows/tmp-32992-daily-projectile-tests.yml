@@ -1,6 +1,8 @@
 name: tmp 32992 daily projectile tests
 
 on:
+  push:
+    branches: [tmp/32992-daily-projectile-tests]
   workflow_dispatch:
 
 permissions:
